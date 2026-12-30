@@ -1,0 +1,806 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>NEBULA PULSE | インタラクティブ・パーティクル・ビジュアライザー</title>
+    <!-- Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Inter & JetBrains Mono & Noto Sans JP -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;800&family=JetBrains+Mono:wght@400;600&family=Noto+Sans+JP:wght@300;400;500;700&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --accent-color: #00f2fe;
+            --accent-glow: rgba(0, 242, 254, 0.45);
+        }
+
+        * {
+            box-sizing: border-box;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        html, body {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background-color: #030610;
+            font-family: 'Inter', 'Noto Sans JP', sans-serif;
+            color: #e2e8f0;
+            user-select: none;
+        }
+
+        .font-mono-tech {
+            font-family: 'JetBrains Mono', monospace;
+        }
+
+        /* フルスクリーンCanvas */
+        #nebulaCanvas {
+            display: block;
+            position: fixed;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 0;
+            touch-action: none;
+            cursor: crosshair;
+        }
+
+        /* グラスモーフィズムパネル */
+        .glass-panel {
+            background: rgba(8, 13, 28, 0.62);
+            backdrop-filter: blur(18px);
+            -webkit-backdrop-filter: blur(18px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            box-shadow: 0 12px 40px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+        }
+
+        /* カスタムレンジスライダー */
+        input[type="range"].cyber-slider {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 100%;
+            height: 4px;
+            background: rgba(255, 255, 255, 0.14);
+            border-radius: 999px;
+            outline: none;
+        }
+
+        input[type="range"].cyber-slider::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 16px;
+            height: 16px;
+            border-radius: 50%;
+            background: var(--accent-color);
+            box-shadow: 0 0 12px var(--accent-glow), 0 0 4px #ffffff;
+            cursor: pointer;
+            transition: transform 0.15s ease;
+        }
+
+        input[type="range"].cyber-slider::-webkit-slider-thumb:hover {
+            transform: scale(1.2);
+        }
+
+        input[type="range"].cyber-slider::-moz-range-thumb {
+            width: 16px;
+            height: 16px;
+            border: none;
+            border-radius: 50%;
+            background: var(--accent-color);
+            box-shadow: 0 0 12px var(--accent-glow), 0 0 4px #ffffff;
+            cursor: pointer;
+        }
+
+        /* アクティブボタンのネオン表現 */
+        .mode-btn.active {
+            background: rgba(255, 255, 255, 0.12);
+            border-color: var(--accent-color);
+            color: #ffffff;
+            box-shadow: 0 0 16px var(--accent-glow), inset 0 0 8px rgba(255, 255, 255, 0.08);
+        }
+
+        /* テーマドット選択状態 */
+        .theme-btn.active {
+            transform: scale(1.15);
+            box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.9), 0 0 16px var(--accent-glow);
+        }
+
+        /* UIフェードアニメーション */
+        .ui-layer {
+            transition: opacity 0.4s cubic-bezier(0.16, 1, 0.3, 1), transform 0.4s cubic-bezier(0.16, 1, 0.3, 1);
+        }
+
+        .ui-hidden .ui-layer {
+            opacity: 0;
+            pointer-events: none;
+            transform: translateY(-8px);
+        }
+
+        /* パネル折りたたみアニメーション */
+        .panel-content {
+            transition: max-height 0.35s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.25s ease;
+            overflow: hidden;
+        }
+
+        .panel-collapsed .panel-content {
+            max-height: 0 !important;
+            opacity: 0;
+            margin-top: 0 !important;
+            padding-top: 0 !important;
+            padding-bottom: 0 !important;
+        }
+
+        /* HUDの微細なパルスドット */
+        @keyframes pulseGlow {
+            0%, 100% { opacity: 1; transform: scale(1); }
+            50% { opacity: 0.45; transform: scale(0.85); }
+        }
+        .status-dot {
+            animation: pulseGlow 2s infinite ease-in-out;
+        }
+    </style>
+</head>
+<body class="relative w-full h-full">
+
+    <!-- メインビジュアライザーCanvas -->
+    <canvas id="nebulaCanvas"></canvas>
+
+    <!-- 左上: タイトル & HUDステータス -->
+    <header class="ui-layer fixed top-4 left-4 sm:top-6 sm:left-6 z-20 pointer-events-none max-w-[calc(100vw-2rem)]">
+        <div class="flex items-center gap-2.5">
+            <span id="statusDot" class="status-dot w-2.5 h-2.5 rounded-full" style="background-color: var(--accent-color); box-shadow: 0 0 10px var(--accent-color);"></span>
+            <span class="font-mono-tech text-[10px] sm:text-xs tracking-[0.28em] uppercase text-slate-400">SYS.ONLINE // VISUALIZER v2.4</span>
+        </div>
+        <h1 class="mt-1 text-2xl sm:text-4xl font-extrabold tracking-tight text-white drop-shadow-[0_0_18px_rgba(255,255,255,0.2)]">
+            NEBULA <span id="titleAccent" style="color: var(--accent-color);">PULSE</span>
+        </h1>
+        <p class="text-[11px] sm:text-xs text-slate-400/90 mt-0.5 tracking-wide">
+            クリック／タップで衝撃波を生成・ドラッグで空間を操作
+        </p>
+
+        <!-- HUD テレメトリ表示 -->
+        <div class="mt-3 inline-flex flex-wrap items-center gap-x-4 gap-y-1 px-3 py-1.5 rounded-xl glass-panel font-mono-tech text-[11px] text-slate-300">
+            <div class="flex items-center gap-1.5">
+                <span class="text-slate-500">FPS</span>
+                <span id="hudFps" class="text-white font-semibold w-6 text-right">60</span>
+            </div>
+            <div class="w-px h-3 bg-white/15 hidden sm:block"></div>
+            <div class="flex items-center gap-1.5">
+                <span class="text-slate-500">NODES</span>
+                <span id="hudNodes" class="text-white font-semibold">100</span>
+            </div>
+            <div class="w-px h-3 bg-white/15 hidden sm:block"></div>
+            <div class="flex items-center gap-1.5">
+                <span class="text-slate-500">POS</span>
+                <span id="hudCoords" class="text-white font-semibold">---, ---</span>
+            </div>
+        </div>
+    </header>
+
+    <!-- 右上（モバイルは右下）: グラスモーフィズム・コントロールパネル -->
+    <aside id="controlPanel" class="ui-layer fixed bottom-4 right-4 left-4 sm:left-auto sm:bottom-auto sm:top-6 sm:right-6 z-20 sm:w-80 rounded-2xl glass-panel p-4 transition-all">
+        <!-- パネルヘッダー -->
+        <div class="flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2">
+                <svg class="w-4 h-4 text-slate-300" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4"></path>
+                </svg>
+                <span class="text-xs font-semibold tracking-wider uppercase text-slate-200">コントロールパネル</span>
+            </div>
+            <div class="flex items-center gap-1.5">
+                <!-- UI非表示（鑑賞モード）ボタン -->
+                <button id="hideUiBtn" title="UIを隠す（アート鑑賞モード）" class="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 transition-colors">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.875 18.825A10.05 10.05 0 0112 19c-4.478 0-8.268-2.943-9.543-7a9.97 9.97 0 011.563-3.029m5.858.908a3 3 0 114.243 4.243M9.878 9.878l4.242 4.242M9.88 9.88l-3.29-3.29m7.532 7.532l3.29 3.29M3 3l3.59 3.59m0 0A9.953 9.953 0 0112 5c4.478 0 8.268 2.943 9.543 7a10.025 10.025 0 01-4.132 5.411m0 0L21 21"></path>
+                    </svg>
+                </button>
+                <!-- 折りたたみボタン -->
+                <button id="collapseBtn" title="パネルを折りたたむ" class="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 transition-colors">
+                    <svg id="collapseIcon" class="w-4 h-4 transition-transform duration-300" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path>
+                    </svg>
+                </button>
+            </div>
+        </div>
+
+        <!-- パネル本体 -->
+        <div class="panel-content mt-4 space-y-4 max-h-[500px]">
+            <!-- カラーテーマ選択 -->
+            <div>
+                <div class="flex items-center justify-between mb-2">
+                    <label class="text-[11px] font-medium text-slate-400">カラーテーマ</label>
+                    <span id="themeNameLabel" class="text-[11px] font-semibold text-slate-200">サイバーシアン</span>
+                </div>
+                <div class="grid grid-cols-4 gap-2.5">
+                    <button data-theme="cyan" class="theme-btn active h-8 rounded-xl transition-all border border-white/20" style="background: linear-gradient(135deg, #00f2fe 0%, #4facfe 100%);" aria-label="サイバーシアン"></button>
+                    <button data-theme="magenta" class="theme-btn h-8 rounded-xl transition-all border border-white/20" style="background: linear-gradient(135deg, #ff0844 0%, #f093fb 100%);" aria-label="ネオンマゼンタ"></button>
+                    <button data-theme="emerald" class="theme-btn h-8 rounded-xl transition-all border border-white/20" style="background: linear-gradient(135deg, #00f5a0 0%, #00d9f5 100%);" aria-label="オーロラエメラルド"></button>
+                    <button data-theme="gold" class="theme-btn h-8 rounded-xl transition-all border border-white/20" style="background: linear-gradient(135deg, #f6d365 0%, #fda085 100%);" aria-label="ソーラーゴールド"></button>
+                </div>
+            </div>
+
+            <!-- インタラクションモード -->
+            <div>
+                <label class="block text-[11px] font-medium text-slate-400 mb-2">インタラクションモード</label>
+                <div class="grid grid-cols-3 gap-2">
+                    <button data-mode="attract" class="mode-btn active py-2 px-2 rounded-xl border border-white/10 bg-white/5 text-xs font-medium text-slate-300 hover:text-white transition-all">
+                        引力
+                    </button>
+                    <button data-mode="repel" class="mode-btn py-2 px-2 rounded-xl border border-white/10 bg-white/5 text-xs font-medium text-slate-300 hover:text-white transition-all">
+                        斥力
+                    </button>
+                    <button data-mode="vortex" class="mode-btn py-2 px-2 rounded-xl border border-white/10 bg-white/5 text-xs font-medium text-slate-300 hover:text-white transition-all">
+                        渦巻き
+                    </button>
+                </div>
+            </div>
+
+            <!-- パーティクル密度スライダー -->
+            <div>
+                <div class="flex items-center justify-between mb-1.5">
+                    <label for="densitySlider" class="text-[11px] font-medium text-slate-400">パーティクル密度</label>
+                    <span id="densityValue" class="font-mono-tech text-[11px] text-slate-200">110</span>
+                </div>
+                <input id="densitySlider" type="range" min="35" max="200" step="5" value="110" class="cyber-slider">
+            </div>
+
+            <!-- スピードスライダー -->
+            <div>
+                <div class="flex items-center justify-between mb-1.5">
+                    <label for="speedSlider" class="text-[11px] font-medium text-slate-400">移動スピード</label>
+                    <span id="speedValue" class="font-mono-tech text-[11px] text-slate-200">1.0x</span>
+                </div>
+                <input id="speedSlider" type="range" min="0.2" max="2.5" step="0.1" value="1.0" class="cyber-slider">
+            </div>
+
+            <!-- パルス発射ショートカットボタン -->
+            <button id="pulseBtn" class="w-full py-2.5 rounded-xl text-xs font-semibold tracking-wider text-slate-950 transition-all active:scale-[0.98]" style="background: var(--accent-color); box-shadow: 0 0 20px var(--accent-glow);">
+                中央から衝撃波を放つ
+            </button>
+        </div>
+    </aside>
+
+    <!-- UI非表示時の復帰ボタン（常時控えめに表示） -->
+    <button id="showUiBtn" class="fixed bottom-5 right-5 z-30 hidden items-center gap-2 px-3.5 py-2 rounded-full glass-panel text-xs font-medium text-slate-300 hover:text-white hover:border-white/30 transition-all">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"></path>
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"></path>
+        </svg>
+        <span>UIを表示</span>
+    </button>
+
+    <script>
+        /**
+         * NEBULA PULSE - インタラクティブ・パーティクル＆ネットワークビジュアライザー
+         */
+        (() => {
+            const canvas = document.getElementById('nebulaCanvas');
+            const ctx = canvas.getContext('2d');
+
+            // カラーテーマ定義
+            const THEMES = {
+                cyan: {
+                    name: 'サイバーシアン',
+                    accent: '#00f2fe',
+                    glow: 'rgba(0, 242, 254, 0.45)',
+                    bgCenter: '#071426',
+                    bgEdge: '#02040a',
+                    particleColors: ['#00f2fe', '#4facfe', '#70e1f5', '#ffffff'],
+                    lineRgb: '0, 230, 255',
+                    waveRgb: '0, 242, 254'
+                },
+                magenta: {
+                    name: 'ネオンマゼンタ',
+                    accent: '#ff2a85',
+                    glow: 'rgba(255, 42, 133, 0.45)',
+                    bgCenter: '#1f081c',
+                    bgEdge: '#070209',
+                    particleColors: ['#ff2a85', '#f093fb', '#ff758c', '#ffffff'],
+                    lineRgb: '255, 65, 165',
+                    waveRgb: '255, 42, 133'
+                },
+                emerald: {
+                    name: 'オーロラエメラルド',
+                    accent: '#00f5a0',
+                    glow: 'rgba(0, 245, 160, 0.45)',
+                    bgCenter: '#051d1a',
+                    bgEdge: '#020807',
+                    particleColors: ['#00f5a0', '#00d9f5', '#7bffb2', '#ffffff'],
+                    lineRgb: '0, 235, 175',
+                    waveRgb: '0, 245, 160'
+                },
+                gold: {
+                    name: 'ソーラーゴールド',
+                    accent: '#f6c244',
+                    glow: 'rgba(246, 194, 68, 0.45)',
+                    bgCenter: '#1f1506',
+                    bgEdge: '#080502',
+                    particleColors: ['#f6d365', '#fda085', '#ffbe3b', '#ffffff'],
+                    lineRgb: '255, 190, 80',
+                    waveRgb: '246, 194, 68'
+                }
+            };
+
+            // アプリケーション状態
+            const state = {
+                width: window.innerWidth,
+                height: window.innerHeight,
+                dpr: Math.min(window.devicePixelRatio || 1, 2),
+                themeKey: 'cyan',
+                mode: 'attract', // 'attract' | 'repel' | 'vortex'
+                particleCount: window.innerWidth < 640 ? 75 : 110,
+                speedMultiplier: 1.0,
+                connectDistance: window.innerWidth < 640 ? 115 : 145,
+                pointer: {
+                    x: -9999,
+                    y: -9999,
+                    active: false,
+                    radius: 210
+                }
+            };
+
+            let particles = [];
+            let shockwaves = [];
+
+            // UI要素の参照
+            const hudFps = document.getElementById('hudFps');
+            const hudNodes = document.getElementById('hudNodes');
+            const hudCoords = document.getElementById('hudCoords');
+            const densitySlider = document.getElementById('densitySlider');
+            const densityValue = document.getElementById('densityValue');
+            const speedSlider = document.getElementById('speedSlider');
+            const speedValue = document.getElementById('speedValue');
+            const themeNameLabel = document.getElementById('themeNameLabel');
+            const controlPanel = document.getElementById('controlPanel');
+            const collapseBtn = document.getElementById('collapseBtn');
+            const collapseIcon = document.getElementById('collapseIcon');
+            const hideUiBtn = document.getElementById('hideUiBtn');
+            const showUiBtn = document.getElementById('showUiBtn');
+            const pulseBtn = document.getElementById('pulseBtn');
+
+            // 初期スライダー値を画面サイズに合わせて同期
+            densitySlider.value = state.particleCount;
+            densityValue.textContent = state.particleCount;
+            hudNodes.textContent = state.particleCount;
+
+            /**
+             * パーティクルクラス
+             */
+            class Particle {
+                constructor() {
+                    this.reset(true);
+                }
+
+                reset(randomPos = false) {
+                    this.x = randomPos ? Math.random() * state.width : (Math.random() < 0.5 ? 0 : state.width);
+                    this.y = randomPos ? Math.random() * state.height : Math.random() * state.height;
+                    const angle = Math.random() * Math.PI * 2;
+                    const baseSpeed = 0.35 + Math.random() * 0.85;
+                    this.vx = Math.cos(angle) * baseSpeed;
+                    this.vy = Math.sin(angle) * baseSpeed;
+                    this.radius = 1.4 + Math.random() * 2.4;
+                    this.pulsePhase = Math.random() * Math.PI * 2;
+                    this.colorIndex = Math.floor(Math.random() * 4);
+                }
+
+                update() {
+                    const p = state.pointer;
+
+                    // カーソル／タッチとのインタラクション
+                    if (p.active) {
+                        const dx = p.x - this.x;
+                        const dy = p.y - this.y;
+                        const distSq = dx * dx + dy * dy;
+                        const maxDist = p.radius;
+
+                        if (distSq < maxDist * maxDist && distSq > 1) {
+                            const dist = Math.sqrt(distSq);
+                            const force = (1 - dist / maxDist);
+                            const nx = dx / dist;
+                            const ny = dy / dist;
+
+                            if (state.mode === 'attract') {
+                                this.vx += nx * force * 0.32;
+                                this.vy += ny * force * 0.32;
+                            } else if (state.mode === 'repel') {
+                                this.vx -= nx * force * 0.55;
+                                this.vy -= ny * force * 0.55;
+                            } else if (state.mode === 'vortex') {
+                                // 接線方向（回転）＋わずかな引力
+                                this.vx += (-ny * 0.55 + nx * 0.14) * force;
+                                this.vy += (nx * 0.55 + ny * 0.14) * force;
+                            }
+                        }
+                    }
+
+                    // 速度の減衰（衝撃波や引力後に自然な速度へ戻す）
+                    const maxVel = 6.5;
+                    const speedSq = this.vx * this.vx + this.vy * this.vy;
+                    if (speedSq > maxVel * maxVel) {
+                        const s = Math.sqrt(speedSq);
+                        this.vx = (this.vx / s) * maxVel;
+                        this.vy = (this.vy / s) * maxVel;
+                    } else if (speedSq > 1.8) {
+                        this.vx *= 0.975;
+                        this.vy *= 0.975;
+                    }
+
+                    // 座標更新
+                    this.x += this.vx * state.speedMultiplier;
+                    this.y += this.vy * state.speedMultiplier;
+
+                    // 画面端でのラップアラウンド
+                    const margin = 20;
+                    if (this.x < -margin) this.x = state.width + margin;
+                    if (this.x > state.width + margin) this.x = -margin;
+                    if (this.y < -margin) this.y = state.height + margin;
+                    if (this.y > state.height + margin) this.y = -margin;
+
+                    this.pulsePhase += 0.04;
+                }
+
+                draw(theme) {
+                    const color = theme.particleColors[this.colorIndex];
+                    const pulse = 0.85 + Math.sin(this.pulsePhase) * 0.25;
+                    const r = this.radius * pulse;
+
+                    // 外側のソフトな発光ハロー
+                    ctx.beginPath();
+                    ctx.arc(this.x, this.y, r * 3.2, 0, Math.PI * 2);
+                    ctx.fillStyle = `rgba(${theme.lineRgb}, 0.12)`;
+                    ctx.fill();
+
+                    // 中心の明るいコア
+                    ctx.beginPath();
+                    ctx.arc(this.x, this.y, r, 0, Math.PI * 2);
+                    ctx.fillStyle = color;
+                    ctx.fill();
+                }
+            }
+
+            /**
+             * 光の衝撃波（ショックウェーブ）クラス
+             */
+            class Shockwave {
+                constructor(x, y) {
+                    this.x = x;
+                    this.y = y;
+                    this.radius = 6;
+                    this.maxRadius = Math.max(state.width, state.height) * 0.45;
+                    this.speed = 11;
+                    this.alpha = 0.95;
+                }
+
+                update() {
+                    this.radius += this.speed;
+                    this.speed *= 0.985;
+                    this.alpha = Math.max(0, 1 - this.radius / this.maxRadius);
+
+                    // 波面付近のパーティクルを弾き飛ばす
+                    const band = 32;
+                    for (let i = 0; i < particles.length; i++) {
+                        const pt = particles[i];
+                        const dx = pt.x - this.x;
+                        const dy = pt.y - this.y;
+                        const dist = Math.sqrt(dx * dx + dy * dy);
+
+                        if (Math.abs(dist - this.radius) < band && dist > 1) {
+                            const push = (1 - Math.abs(dist - this.radius) / band) * 1.8 * this.alpha;
+                            pt.vx += (dx / dist) * push;
+                            pt.vy += (dy / dist) * push;
+                        }
+                    }
+                }
+
+                draw(theme) {
+                    if (this.alpha <= 0.01) return;
+                    ctx.save();
+                    ctx.beginPath();
+                    ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
+                    ctx.strokeStyle = `rgba(${theme.waveRgb}, ${this.alpha * 0.85})`;
+                    ctx.lineWidth = 2.5 * this.alpha + 0.5;
+                    ctx.stroke();
+
+                    // 内側のセカンドリング
+                    if (this.radius > 18) {
+                        ctx.beginPath();
+                        ctx.arc(this.x, this.y, this.radius * 0.82, 0, Math.PI * 2);
+                        ctx.strokeStyle = `rgba(255, 255, 255, ${this.alpha * 0.35})`;
+                        ctx.lineWidth = 1;
+                        ctx.stroke();
+                    }
+                    ctx.restore();
+                }
+
+                isDead() {
+                    return this.alpha <= 0.01 || this.radius >= this.maxRadius;
+                }
+            }
+
+            /**
+             * Canvasのリサイズ処理
+             */
+            function resizeCanvas() {
+                state.width = window.innerWidth;
+                state.height = window.innerHeight;
+                state.dpr = Math.min(window.devicePixelRatio || 1, 2);
+                state.connectDistance = state.width < 640 ? 115 : 145;
+
+                canvas.width = Math.floor(state.width * state.dpr);
+                canvas.height = Math.floor(state.height * state.dpr);
+                ctx.setTransform(state.dpr, 0, 0, state.dpr, 0, 0);
+            }
+
+            /**
+             * パーティクル数の同期
+             */
+            function syncParticleCount(targetCount) {
+                while (particles.length < targetCount) {
+                    particles.push(new Particle());
+                }
+                while (particles.length > targetCount) {
+                    particles.pop();
+                }
+                hudNodes.textContent = particles.length;
+            }
+
+            /**
+             * カラーテーマの適用
+             */
+            function applyTheme(themeKey) {
+                state.themeKey = themeKey;
+                const theme = THEMES[themeKey];
+                document.documentElement.style.setProperty('--accent-color', theme.accent);
+                document.documentElement.style.setProperty('--accent-glow', theme.glow);
+                themeNameLabel.textContent = theme.name;
+
+                document.querySelectorAll('.theme-btn').forEach(btn => {
+                    btn.classList.toggle('active', btn.dataset.theme === themeKey);
+                });
+            }
+
+            /**
+             * 衝撃波の生成
+             */
+            function spawnShockwave(x, y) {
+                shockwaves.push(new Shockwave(x, y));
+            }
+
+            /**
+             * 背景グラデーション描画
+             */
+            function drawBackground(theme) {
+                const grad = ctx.createRadialGradient(
+                    state.width * 0.5, state.height * 0.5, 0,
+                    state.width * 0.5, state.height * 0.5, Math.max(state.width, state.height) * 0.75
+                );
+                grad.addColorStop(0, theme.bgCenter);
+                grad.addColorStop(1, theme.bgEdge);
+                ctx.fillStyle = grad;
+                ctx.fillRect(0, 0, state.width, state.height);
+            }
+
+            /**
+             * ネットワーク接続線の描画
+             */
+            function drawConnections(theme) {
+                const maxDist = state.connectDistance;
+                const maxDistSq = maxDist * maxDist;
+                const len = particles.length;
+
+                ctx.lineWidth = 1;
+
+                for (let i = 0; i < len; i++) {
+                    const p1 = particles[i];
+
+                    // パーティクル同士の接続
+                    for (let j = i + 1; j < len; j++) {
+                        const p2 = particles[j];
+                        const dx = p1.x - p2.x;
+                        const dy = p1.y - p2.y;
+                        const distSq = dx * dx + dy * dy;
+
+                        if (distSq < maxDistSq) {
+                            const alpha = (1 - Math.sqrt(distSq) / maxDist) * 0.52;
+                            ctx.beginPath();
+                            ctx.moveTo(p1.x, p1.y);
+                            ctx.lineTo(p2.x, p2.y);
+                            ctx.strokeStyle = `rgba(${theme.lineRgb}, ${alpha})`;
+                            ctx.stroke();
+                        }
+                    }
+
+                    // カーソルとのネオン接続線
+                    if (state.pointer.active) {
+                        const dx = p1.x - state.pointer.x;
+                        const dy = p1.y - state.pointer.y;
+                        const distSq = dx * dx + dy * dy;
+                        const pRadiusSq = state.pointer.radius * state.pointer.radius;
+
+                        if (distSq < pRadiusSq) {
+                            const alpha = (1 - Math.sqrt(distSq) / state.pointer.radius) * 0.65;
+                            ctx.beginPath();
+                            ctx.moveTo(p1.x, p1.y);
+                            ctx.lineTo(state.pointer.x, state.pointer.y);
+                            ctx.strokeStyle = `rgba(255, 255, 255, ${alpha * 0.65})`;
+                            ctx.stroke();
+                        }
+                    }
+                }
+            }
+
+            // FPS計測用変数
+            let lastTime = performance.now();
+            let frameCount = 0;
+            let fpsTimer = 0;
+
+            /**
+             * メインアニメーションループ
+             */
+            function animate(now) {
+                const delta = now - lastTime;
+                lastTime = now;
+
+                // FPS更新（約0.4秒ごと）
+                frameCount++;
+                fpsTimer += delta;
+                if (fpsTimer >= 400) {
+                    const fps = Math.round((frameCount * 1000) / fpsTimer);
+                    hudFps.textContent = fps;
+                    frameCount = 0;
+                    fpsTimer = 0;
+                }
+
+                const theme = THEMES[state.themeKey];
+
+                // 背景描画
+                drawBackground(theme);
+
+                // 加算合成でネオンの発光感を強調
+                ctx.save();
+                ctx.globalCompositeOperation = 'lighter';
+
+                // 衝撃波の更新と描画
+                for (let i = shockwaves.length - 1; i >= 0; i--) {
+                    const sw = shockwaves[i];
+                    sw.update();
+                    sw.draw(theme);
+                    if (sw.isDead()) {
+                        shockwaves.splice(i, 1);
+                    }
+                }
+
+                // パーティクルの更新と描画
+                for (let i = 0; i < particles.length; i++) {
+                    particles[i].update();
+                    particles[i].draw(theme);
+                }
+
+                // ネオンネットワーク線の描画
+                drawConnections(theme);
+
+                ctx.restore();
+
+                requestAnimationFrame(animate);
+            }
+
+            // ========================
+            // イベントリスナー設定
+            // ========================
+
+            window.addEventListener('resize', resizeCanvas);
+
+            // マウス操作
+            canvas.addEventListener('mousemove', (e) => {
+                state.pointer.x = e.clientX;
+                state.pointer.y = e.clientY;
+                state.pointer.active = true;
+                hudCoords.textContent = `${Math.round(e.clientX)}, ${Math.round(e.clientY)}`;
+            });
+
+            canvas.addEventListener('mouseleave', () => {
+                state.pointer.active = false;
+                hudCoords.textContent = '---, ---';
+            });
+
+            canvas.addEventListener('mousedown', (e) => {
+                spawnShockwave(e.clientX, e.clientY);
+            });
+
+            // タッチ操作
+            canvas.addEventListener('touchstart', (e) => {
+                if (e.touches.length > 0) {
+                    const t = e.touches[0];
+                    state.pointer.x = t.clientX;
+                    state.pointer.y = t.clientY;
+                    state.pointer.active = true;
+                    hudCoords.textContent = `${Math.round(t.clientX)}, ${Math.round(t.clientY)}`;
+                    spawnShockwave(t.clientX, t.clientY);
+                }
+            }, { passive: true });
+
+            canvas.addEventListener('touchmove', (e) => {
+                if (e.touches.length > 0) {
+                    const t = e.touches[0];
+                    state.pointer.x = t.clientX;
+                    state.pointer.y = t.clientY;
+                    state.pointer.active = true;
+                    hudCoords.textContent = `${Math.round(t.clientX)}, ${Math.round(t.clientY)}`;
+                }
+            }, { passive: true });
+
+            canvas.addEventListener('touchend', () => {
+                state.pointer.active = false;
+                hudCoords.textContent = '---, ---';
+            });
+
+            // テーマ切り替えボタン
+            document.querySelectorAll('.theme-btn').forEach(btn => {
+                btn.addEventListener('click', () => applyTheme(btn.dataset.theme));
+            });
+
+            // モード切り替えボタン
+            document.querySelectorAll('.mode-btn').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    state.mode = btn.dataset.mode;
+                    document.querySelectorAll('.mode-btn').forEach(b => {
+                        b.classList.toggle('active', b === btn);
+                    });
+                });
+            });
+
+            // スライダー操作
+            densitySlider.addEventListener('input', (e) => {
+                const val = parseInt(e.target.value, 10);
+                state.particleCount = val;
+                densityValue.textContent = val;
+                syncParticleCount(val);
+            });
+
+            speedSlider.addEventListener('input', (e) => {
+                const val = parseFloat(e.target.value);
+                state.speedMultiplier = val;
+                speedValue.textContent = `${val.toFixed(1)}x`;
+            });
+
+            // 中央から衝撃波ボタン
+            pulseBtn.addEventListener('click', () => {
+                spawnShockwave(state.width / 2, state.height / 2);
+            });
+
+            // パネル折りたたみ
+            collapseBtn.addEventListener('click', () => {
+                const isCollapsed = controlPanel.classList.toggle('panel-collapsed');
+                collapseIcon.style.transform = isCollapsed ? 'rotate(180deg)' : 'rotate(0deg)';
+            });
+
+            // UI非表示 / 再表示トグル
+            hideUiBtn.addEventListener('click', () => {
+                document.body.classList.add('ui-hidden');
+                showUiBtn.classList.remove('hidden');
+                showUiBtn.classList.add('inline-flex');
+            });
+
+            showUiBtn.addEventListener('click', () => {
+                document.body.classList.remove('ui-hidden');
+                showUiBtn.classList.add('hidden');
+                showUiBtn.classList.remove('inline-flex');
+            });
+
+            // 初期化と起動
+            window.onload = () => {
+                resizeCanvas();
+                applyTheme(state.themeKey);
+                syncParticleCount(state.particleCount);
+                // 起動演出として中央から軽くパルスを発生
+                setTimeout(() => spawnShockwave(state.width / 2, state.height / 2), 250);
+                requestAnimationFrame(animate);
+            };
+        })();
+    </script>
+</body>
+</html>
